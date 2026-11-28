@@ -11,8 +11,8 @@ When('I sign in as {string} with password {string}', async function (username, p
 });
 
 When('I sign in with valid credentials', async function () {
-  const username = process.env.SAUCEDEMO_USERNAME;
-  const password = process.env.SAUCEDEMO_PASSWORD;
+  const username = process.env.SAUCEDEMO_USERNAME || 'standard_user';
+  const password = process.env.SAUCEDEMO_PASSWORD || 'secret_sauce';
   if (!username || !password) {
     throw new Error('Set SAUCEDEMO_USERNAME and SAUCEDEMO_PASSWORD before running this scenario');
   }

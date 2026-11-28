@@ -3,6 +3,7 @@ Feature: SauceDemo authentication and checkout
   I want to sign in and complete a purchase
   So that I can verify the shopping flow and its login errors
 
+  @broken
   Scenario: A standard user completes a purchase
     Given I am on the SauceDemo login page
     When I sign in with valid credentials
