@@ -1,4 +1,11 @@
-const { After, Before, Status, setDefaultTimeout } = require('@cucumber/cucumber');
+const {
+  After,
+  AfterAll,
+  Before,
+  BeforeAll,
+  Status,
+  setDefaultTimeout,
+} = require('@cucumber/cucumber');
 const { chromium, request } = require('playwright');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -7,9 +14,21 @@ const { SauceDemoApi } = require('../apis/home.api');
 
 setDefaultTimeout(30_000);
 
+// One browser for the whole run; each scenario gets its own isolated context.
+let browser;
+
+BeforeAll(async function () {
+  browser = await chromium.launch({ headless: process.env.CI === 'true' });
+});
+
+AfterAll(async function () {
+  if (browser) {
+    await browser.close();
+  }
+});
+
 Before(async function () {
-  this.browser = await chromium.launch({ headless: process.env.CI === 'true' });
-  this.context = await this.browser.newContext();
+  this.context = await browser.newContext();
   this.page = await this.context.newPage();
   this.sauceDemoPage = new SauceDemoPage(this.page, this.baseUrl);
 
@@ -20,6 +39,11 @@ Before(async function () {
 After(async function (scenario) {
   try {
     if (scenario.result?.status === Status.FAILED && this.page) {
+      const screenshot = await this.page.screenshot({ fullPage: true });
+
+      // Show the failure screenshot inside the Cucumber HTML report.
+      await this.attach(screenshot, 'image/png');
+
       const filename = scenario.pickle.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
@@ -32,7 +56,7 @@ After(async function (scenario) {
         `${filename}.png`,
       );
       await fs.mkdir(path.dirname(screenshotPath), { recursive: true });
-      await this.page.screenshot({ path: screenshotPath, fullPage: true });
+      await fs.writeFile(screenshotPath, screenshot);
     }
   } finally {
     try {
@@ -40,8 +64,8 @@ After(async function (scenario) {
         await this.api.dispose();
       }
     } finally {
-      if (this.browser) {
-        await this.browser.close();
+      if (this.context) {
+        await this.context.close();
       }
     }
   }

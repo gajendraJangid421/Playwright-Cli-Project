@@ -1,6 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 
-declare const process: { env: { CI?: string } };
+// CI runs chromium only (one failure = one triage alert).
+// Locally, or with ALL_BROWSERS=true, all three engines run.
+const allBrowsers = process.env.ALL_BROWSERS === 'true' || !process.env.CI;
+
+const projects = [
+  { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+  ...(allBrowsers
+    ? [
+        { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+        { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+      ]
+    : []),
+];
 
 export default defineConfig({
   testDir: './tests',
@@ -10,22 +22,10 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'results.json' }]],
   use: {
+    baseURL: process.env.SAUCEDEMO_BASE_URL ?? 'https://www.saucedemo.com',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
-    },
-    {
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
-    },
-  ],
+  projects,
 });

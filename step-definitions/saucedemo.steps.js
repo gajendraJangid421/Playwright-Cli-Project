@@ -1,5 +1,4 @@
 const { Given, When, Then } = require('@cucumber/cucumber');
-const { expect } = require('@playwright/test');
 
 Given('I am on the SauceDemo login page', async function () {
   await this.api.verifyHomepageAvailable();
@@ -13,9 +12,6 @@ When('I sign in as {string} with password {string}', async function (username, p
 When('I sign in with valid credentials', async function () {
   const username = process.env.SAUCEDEMO_USERNAME || 'standard_user';
   const password = process.env.SAUCEDEMO_PASSWORD || 'secret_sauce';
-  if (!username || !password) {
-    throw new Error('Set SAUCEDEMO_USERNAME and SAUCEDEMO_PASSWORD before running this scenario');
-  }
   await this.sauceDemoPage.signIn(username, password);
 });
 
@@ -42,8 +38,8 @@ When('I continue and finish the checkout', async function () {
   await this.sauceDemoPage.continueAndFinishCheckout();
 });
 
-Then('I should see {string}', async function (confirmation) {
-  await expect(this.page.getByRole('heading', { name: confirmation })).toBeVisible();
+Then('I should see the order confirmation {string}', async function (message) {
+  await this.sauceDemoPage.expectOrderConfirmation(message);
 });
 
 Then('I should see the error {string}', async function (message) {

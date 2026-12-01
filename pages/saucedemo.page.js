@@ -49,6 +49,10 @@ class SauceDemoPage {
     await expect(this.page).toHaveURL(/checkout-complete\.html$/);
   }
 
+  async expectOrderConfirmation(message) {
+    await expect(this.page.getByText(message, { exact: true })).toBeVisible();
+  }
+
   async expectLoginError(message) {
     await expect(this.page.getByRole('alert')).toHaveText(message);
   }
