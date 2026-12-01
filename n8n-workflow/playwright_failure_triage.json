@@ -1,0 +1,335 @@
+{
+  "name": "Playwright failure triage",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "playwright-failure",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $json.body.repo }}/actions/runs/{{ $json.body.run_id }}/artifacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "List run artifacts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1344,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const artifacts = $input.first().json.artifacts || [];\nconst a = artifacts.find(x => x.name === 'triage-data');\nif (!a) {\n  throw new Error('Artifact \"triage-data\" not found for this run (expired, or the run uploaded none)');\n}\nreturn [{ json: { artifact_id: a.id, download_url: a.archive_download_url } }];\n"
+      },
+      "name": "Pick triage-data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        144
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Decompress",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        2128,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const DEBUG = false; // set true to see file names/counts when nothing is parsed\nconst strip = s => String(s || '').replace(/\\u001b\\[[0-9;]*m/g, '').slice(0, 1500);\n\nconst bins = $input.first().binary || {};\nconst files = {};\nfor (const [key, bin] of Object.entries(bins)) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  try { files[bin.fileName] = JSON.parse(buf.toString('utf8')); } catch (e) {}\n}\n\nconst run = $('Webhook').first().json.body;\nconst failures = [];\n\nconst BAD = ['failed', 'undefined', 'ambiguous', 'pending'];\nfor (const feature of files['cucumber-report.json'] || []) {\n  for (const sc of feature.elements || []) {\n    if (sc.type === 'background') continue;\n    const bad = (sc.steps || []).find(s => BAD.includes(s.result?.status));\n    if (bad) failures.push({\n      framework: 'cucumber',\n      test_name: sc.name,\n      failed_step: `${bad.keyword}${bad.name}`.trim(),\n      status: 'failed',\n      retries: 0,\n      error: strip(bad.result.error_message || `Step status: ${bad.result.status}`),\n    });\n  }\n}\n\nconst walk = (suite) => {\n  for (const spec of suite.specs || []) {\n    for (const t of spec.tests || []) {\n      if (t.status === 'unexpected' || t.status === 'flaky') {\n        const last = t.results[t.results.length - 1];\n        failures.push({\n          framework: 'playwright',\n          test_name: spec.title,\n          failed_step: t.projectName,\n          status: t.status === 'flaky' ? 'flaky' : 'failed',\n          retries: t.results.length - 1,\n          error: strip(last?.error?.message),\n        });\n      }\n    }\n  }\n  (suite.suites || []).forEach(walk);\n};\n(files['results.json']?.suites || []).forEach(walk);\n\nfor (const err of files['results.json']?.errors || []) {\n  failures.push({\n    framework: 'playwright', test_name: 'Playwright run error', failed_step: 'runner',\n    status: 'failed', retries: 0, error: strip(err.message),\n  });\n}\n\nif (!failures.length) {\n  if (!DEBUG) return [];\n  return [{ json: {\n    debug: true,\n    binary_keys: Object.keys(bins),\n    file_names: Object.keys(files),\n    cucumber_features: (files['cucumber-report.json'] || []).length,\n    playwright_suites: (files['results.json']?.suites || []).length,\n    playwright_errors: (files['results.json']?.errors || []).length,\n  } }];\n}\n\nreturn failures.map(f => ({ json: {\n  ...f,\n  repo: run.repo,\n  run_id: run.run_id,\n  run_url: run.run_url || `https://github.com/${run.repo}/actions/runs/${run.run_id}`,\n  branch: run.branch || run.ref_name || 'unknown',\n  commit_sha: run.commit_sha || run.sha || 'unknown',\n} }));\n"
+      },
+      "name": "Parse failures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const f = $json;\nconst rules = [\n  'You are a CI failure triage assistant for a test automation team.',\n  'Classify the failure into exactly one category:',\n  '- real_bug: the application behaves incorrectly (a genuine product defect).',\n  '- flaky_test: intermittent failure, timing or race condition, passes on retry.',\n  '- environment_issue: infrastructure, network, third-party service, timeouts or site unavailable.',\n  '- outdated_locator: a selector or element no longer matches because the UI changed.',\n  '- config_issue: no tests found, bad configuration, missing dependency, compile or setup error.',\n  '- test_bug: the test itself is wrong (incorrect expected value, bad assertion or test data) while the application behaves correctly.',\n  '',\n  'Respond with ONLY a JSON object, no markdown, with these keys:',\n  'category (one of the six above), confidence (number from 0 to 1),',\n  'root_cause (max 2 sentences), suggested_fix (max 2 sentences),',\n  'severity (low, medium or high).',\n].join('\\n');\n\nconst details = [\n  `Framework: ${f.framework}`,\n  `Test: ${f.test_name}`,\n  `Failed step / project: ${f.failed_step}`,\n  `Status: ${f.status}`,\n  `Retries: ${f.retries ?? 0}`,\n  `Branch: ${f.branch}`,\n  '',\n  'Error:',\n  f.error || '(no error text)',\n].join('\\n');\n\nreturn { json: { ...f, prompt: `${rules}\\n\\n${details}` } };\n"
+      },
+      "name": "Build prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ role: 'user', parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.1 } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 4000
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Classify with Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2832,
+        144
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prompts = $('Build prompt').all();\n\nreturn $input.all().map((item, i) => {\n  const base = prompts[i].json;\n  let c = {\n    category: 'unclassified',\n    confidence: 0,\n    root_cause: '',\n    suggested_fix: '',\n    severity: 'medium',\n  };\n  try {\n    const text = item.json.candidates?.[0]?.content?.parts?.[0]?.text || '';\n    const clean = text.replace(/```json|```/g, '').trim();\n    c = { ...c, ...JSON.parse(clean) };\n  } catch (e) {\n    const why = item.json.error?.message || item.json.message || e.message;\n    c.root_cause = `Classification failed (${String(why).slice(0, 200)}). Raw error: ${String(base.error).slice(0, 300)}`;\n    c.suggested_fix = 'Open the run and read the log directly.';\n  }\n  return { json: { ...base, ...c } };\n});\n"
+      },
+      "name": "Merge classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3072,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#playwright-failure-notification"
+        },
+        "text": "=:{{ ({real_bug:'red_circle',flaky_test:'large_yellow_circle',environment_issue:'large_orange_circle',outdated_locator:'large_blue_circle',config_issue:'gear',test_bug:'test_tube'})[$json.category] || 'white_circle' }}: *{{ $json.category }}* ({{ Math.round(($json.confidence || 0) * 100) }}% sure): {{ $json.test_name }}\nSeverity: {{ $json.severity }} | Branch: {{ $json.branch }} | Commit: {{ String($json.commit_sha).slice(0, 7) }}\n*Root cause:* {{ $json.root_cause }}\n*Suggested fix:* {{ $json.suggested_fix }}\nRun: {{ $json.run_url }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "name": "Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        3312,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.download_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Get artifact redirect",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.headers.location }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "name": "Fetch artifact zip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1936,
+        144
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "List run artifacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List run artifacts": {
+      "main": [
+        [
+          {
+            "node": "Pick triage-data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick triage-data": {
+      "main": [
+        [
+          {
+            "node": "Get artifact redirect",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decompress": {
+      "main": [
+        [
+          {
+            "node": "Parse failures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse failures": {
+      "main": [
+        [
+          {
+            "node": "Build prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build prompt": {
+      "main": [
+        [
+          {
+            "node": "Classify with Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify with Gemini": {
+      "main": [
+        [
+          {
+            "node": "Merge classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge classification": {
+      "main": [
+        [
+          {
+            "node": "Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get artifact redirect": {
+      "main": [
+        [
+          {
+            "node": "Fetch artifact zip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch artifact zip": {
+      "main": [
+        [
+          {
+            "node": "Decompress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
