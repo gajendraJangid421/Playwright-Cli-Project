@@ -1,14 +1,22 @@
 {
-  "dependencies": {
-    "playwright": "^1.64.1"
-  },
+  "name": "playwright-cli-project",
+  "private": true,
   "devDependencies": {
     "@cucumber/cucumber": "^12.9.0",
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "1.64.1",
     "@types/node": "^26.6.5",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "playwright": "1.64.1"
+  },
+  "overrides": {
+    "@cucumber/cucumber": {
+      "glob": "^14.0.7"
+    }
   },
   "scripts": {
-    "test:bdd": "cucumber-js features --require support/world.js --require support/hooks.js --require step-definitions/saucedemo.steps.js --format progress --format html:cucumber-report.html"
+    "test": "playwright test",
+    "test:list": "playwright test --list",
+    "test:bdd": "cucumber-js features --require support/world.js --require support/hooks.js --require step-definitions/saucedemo.steps.js --tags \"not @broken\" --format progress --format html:cucumber-report.html --format json:cucumber-report.json",
+    "test:bdd:broken": "cucumber-js features --require support/world.js --require support/hooks.js --require step-definitions/saucedemo.steps.js --tags @broken --format progress --format json:cucumber-report.json"
   }
 }

@@ -7,7 +7,6 @@ class SauceDemoWorld extends World {
   constructor(options) {
     super(options);
     this.baseUrl = baseUrl;
-    this.browser = undefined;
     this.context = undefined;
     this.page = undefined;
     this.sauceDemoPage = undefined;

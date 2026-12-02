@@ -26,7 +26,7 @@ class SauceDemoPage {
   async addProductToCart(productName) {
     const product = this.page.locator('.inventory_item').filter({ hasText: productName });
     await expect(product).toBeVisible();
-    await product.getByRole('button', { name: 'Add to car' }).click();
+    await product.getByRole('button', { name: 'Add to cart' }).click();
   }
 
   async openCartAndStartCheckout() {
@@ -47,6 +47,10 @@ class SauceDemoPage {
     await expect(this.page).toHaveURL(/checkout-step-two\.html$/);
     await this.page.getByRole('button', { name: 'Finish' }).click();
     await expect(this.page).toHaveURL(/checkout-complete\.html$/);
+  }
+
+  async expectOrderConfirmation(message) {
+    await expect(this.page.getByText(message, { exact: true })).toBeVisible();
   }
 
   async expectLoginError(message) {
