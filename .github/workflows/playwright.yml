@@ -29,7 +29,7 @@ jobs:
       run: npx playwright test
       env:
         PLAYWRIGHT_HTML_OPEN: never
-        SAUCEDEMO_BASE_URL: ${{ vars.SAUCEDEMO_BASE_URL || 'https://www.saucedemo.com' }}
+        SAUCEDEMO_BASE_URL: ${{ vars['SAUCEDEMO_BASE_URL'] || 'https://www.saucedemo.com' }}
         SAUCEDEMO_USERNAME: ${{ secrets.SAUCEDEMO_USERNAME || 'standard_user' }}
         SAUCEDEMO_PASSWORD: ${{ secrets.SAUCEDEMO_PASSWORD || 'secret_sauce' }}
       
@@ -45,7 +45,7 @@ jobs:
         fi
       env:
         RUN_BROKEN_TESTS: ${{ vars['RUN_BROKEN_TESTS'] || 'false' }}
-        SAUCEDEMO_BASE_URL: ${{ vars.SAUCEDEMO_BASE_URL || 'https://www.saucedemo.com' }}
+        SAUCEDEMO_BASE_URL: ${{ vars['SAUCEDEMO_BASE_URL'] || 'https://www.saucedemo.com' }}
         SAUCEDEMO_USERNAME: ${{ secrets.SAUCEDEMO_USERNAME || 'standard_user' }}
         SAUCEDEMO_PASSWORD: ${{ secrets.SAUCEDEMO_PASSWORD || 'secret_sauce' }}
 
