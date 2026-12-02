@@ -6,16 +6,19 @@ on:
     branches: [ main, master ]
   schedule:
     - cron: "30 3 * * *"   # daily, 9:00 AM IST
+  workflow_dispatch:
 
 jobs:
   test:
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
     - uses: actions/checkout@v5
     - uses: actions/setup-node@v5
       with:
-        node-version: lts/*
+        node-version: 24
     - name: Install dependencies
       run: npm ci
     - name: Install Playwright Browsers
@@ -26,7 +29,9 @@ jobs:
       run: npx playwright test
       env:
         PLAYWRIGHT_HTML_OPEN: never
-        RUN_BROKEN_TESTS: ${{ vars['RUN_BROKEN_TESTS'] || 'false' }}
+        SAUCEDEMO_BASE_URL: ${{ vars.SAUCEDEMO_BASE_URL || 'https://www.saucedemo.com' }}
+        SAUCEDEMO_USERNAME: ${{ secrets.SAUCEDEMO_USERNAME || 'standard_user' }}
+        SAUCEDEMO_PASSWORD: ${{ secrets.SAUCEDEMO_PASSWORD || 'secret_sauce' }}
       
     - name: Run SauceDemo Cucumber tests
       id: bdd
@@ -40,6 +45,7 @@ jobs:
         fi
       env:
         RUN_BROKEN_TESTS: ${{ vars['RUN_BROKEN_TESTS'] || 'false' }}
+        SAUCEDEMO_BASE_URL: ${{ vars.SAUCEDEMO_BASE_URL || 'https://www.saucedemo.com' }}
         SAUCEDEMO_USERNAME: ${{ secrets.SAUCEDEMO_USERNAME || 'standard_user' }}
         SAUCEDEMO_PASSWORD: ${{ secrets.SAUCEDEMO_PASSWORD || 'secret_sauce' }}
 
@@ -66,6 +72,7 @@ jobs:
         retention-days: 30
     
     - name: Notify n8n on failure
+      if: ${{ !cancelled() && (steps.pw.outcome == 'failure' || steps.bdd.outcome == 'failure') }}
       env:
         N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
         N8N_WEBHOOK_TOKEN: ${{ secrets.N8N_WEBHOOK_TOKEN }}
@@ -73,8 +80,12 @@ jobs:
         BDD_OUTCOME: ${{ steps.bdd.outcome }}
         BRANCH: ${{ github.head_ref || github.ref_name }}
         COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        COMMIT_MSG: ${{ github.event.head_commit.message }}
       run: |
+        if [ -z "$N8N_WEBHOOK_URL" ] || [ -z "$N8N_WEBHOOK_TOKEN" ]; then
+          echo "::notice::Skipping n8n notification because N8N_WEBHOOK_URL or N8N_WEBHOOK_TOKEN is not configured."
+          exit 0
+        fi
+
         payload=$(jq -n \
           --arg repo "$GITHUB_REPOSITORY" \
           --arg run_id "$GITHUB_RUN_ID" \
@@ -83,14 +94,12 @@ jobs:
           --arg commit_sha "$COMMIT_SHA" \
           --arg actor "$GITHUB_ACTOR" \
           --arg event "$GITHUB_EVENT_NAME" \
-          --arg commit_message "$COMMIT_MSG" \
           --arg pw "$PW_OUTCOME" \
           --arg bdd "$BDD_OUTCOME" \
           '{repo:$repo, run_id:$run_id, run_url:$run_url, branch:$branch,
             commit_sha:$commit_sha, actor:$actor, event:$event,
-            commit_message:$commit_message,
             suites:{playwright:$pw, cucumber:$bdd}}')
-        curl -sS -X POST "$N8N_WEBHOOK_URL" \
+        curl --fail-with-body --silent --show-error -X POST "$N8N_WEBHOOK_URL" \
           -H "Content-Type: application/json" \
           -H "x-webhook-token: $N8N_WEBHOOK_TOKEN" \
           -d "$payload"

@@ -9,6 +9,7 @@ services:
       CI: "true"
       SAUCEDEMO_USERNAME: ${SAUCEDEMO_USERNAME:-standard_user}
       SAUCEDEMO_PASSWORD: ${SAUCEDEMO_PASSWORD:-secret_sauce}
+      SAUCEDEMO_BASE_URL: ${SAUCEDEMO_BASE_URL:-https://www.saucedemo.com}
     volumes:
       - .:/app
       - /app/node_modules
@@ -23,7 +24,7 @@ services:
     environment:
       GENERIC_TIMEZONE: Asia/Kolkata
       TZ: Asia/Kolkata
-      N8N_SECURE_COOKIE: "false"
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}
       WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
       # Without a fixed key, n8n generates one inside the volume; losing the
       # volume then makes every saved credential unreadable.
