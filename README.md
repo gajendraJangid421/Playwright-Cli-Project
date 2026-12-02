@@ -1,4 +1,4 @@
-# Playwright CI Failure Triage
+# Failure Triage with Playwright Cli and n8n with Gemini
 
 A browser test automation and CI observability project. It runs Playwright and Cucumber tests against SauceDemo, saves failure reports and screenshots, and can use n8n, Gemini, and Slack to summarize failures automatically. The application under test is the public SauceDemo demo site; this repository is the test and triage system, not a storefront to deploy.
 
@@ -81,14 +81,25 @@ Docker Compose validates the n8n service settings even when only the `tests` pro
 
 The test suite and GitHub Actions can run without n8n. To enable triage:
 
+![n8n failure-triage workflow](./docs/images/n8n-failure-triage.png)
+
 1. Copy `.env.example` to `.env`. Set `N8N_VERSION` to an exact n8n image version and generate a persistent encryption key, for example with `openssl rand -hex 24`. Keep the same key across restarts; stored n8n credentials depend on it.
 2. Start n8n locally with `docker compose up -d n8n`, then open `http://localhost:5678`.
 3. Import [`n8n-workflows/failure_triage.json`](./n8n-workflows/failure_triage.json). In n8n, configure the webhook Header Auth credential (`x-webhook-token`), a GitHub token scoped to Actions read access for this repository, a Gemini API key, and a Slack credential/channel. Invite the Slack app to the destination channel.
-4. Activate the workflow and copy its **production** webhook URL. Configure `WEBHOOK_URL` in `.env` to the externally reachable n8n base URL before starting n8n if you use a tunnel or reverse proxy.
-5. Make the webhook reachable to GitHub Actions using an HTTPS tunnel or a hosted n8n service. Add repository Actions secrets `N8N_WEBHOOK_URL` (the production webhook URL) and `N8N_WEBHOOK_TOKEN` (the matching Header Auth value). The workflow skips notification if either secret is missing, and successful test runs never call the webhook.
-6. Optionally add Actions secret values `SAUCEDEMO_USERNAME` and `SAUCEDEMO_PASSWORD`, or the Actions variable `SAUCEDEMO_BASE_URL`, if you use a non-default test environment.
+4. To expose local n8n with a temporary Cloudflare Quick Tunnel, open a **separate terminal** and run:
+
+   ```powershell
+   cloudflared tunnel --url http://localhost:5678
+   ```
+
+   Keep this command running. Copy the HTTPS URL it prints (for example, `https://example.trycloudflare.com`), set `WEBHOOK_URL=https://example.trycloudflare.com/` in `.env`, then apply the setting with `docker compose up -d n8n`.
+5. Activate the workflow and copy its **production** webhook URL.
+6. Add repository Actions secrets `N8N_WEBHOOK_URL` (the production webhook URL) and `N8N_WEBHOOK_TOKEN` (the matching Header Auth value). The workflow skips notification if either secret is missing, and successful test runs never call the webhook.
+7. Optionally add Actions secret values `SAUCEDEMO_USERNAME` and `SAUCEDEMO_PASSWORD`, or the Actions variable `SAUCEDEMO_BASE_URL`, if you use a non-default test environment.
 
 For an HTTPS deployment, set `N8N_SECURE_COOKIE=true` and configure the proxy/tunnel with TLS and the correct external webhook URL. The Compose service binds its editor port to localhost; keep it behind a trusted reverse proxy rather than exposing the editor port directly. Use a fixed n8n image version and persistent storage for credentials.
+
+Cloudflare Quick Tunnels are temporary: the URL changes when the tunnel stops, so update `WEBHOOK_URL` and `N8N_WEBHOOK_URL` when you start a new one. Use a named tunnel or hosted n8n for a stable deployment.
 
 ## GitHub Actions behavior
 
