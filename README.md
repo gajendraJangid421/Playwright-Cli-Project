@@ -2,6 +2,10 @@
 
 A browser test automation and CI observability project. It runs Playwright and Cucumber tests against SauceDemo, saves failure reports and screenshots, and can use n8n, Gemini, and Slack to summarize failures automatically. The application under test is the public SauceDemo demo site; this repository is the test and triage system, not a storefront to deploy.
 
+## Demo
+
+[Watch the project demo](./docs/videos/demo.mp4)
+
 ## Project overview
 
 The test suite demonstrates two complementary styles:
